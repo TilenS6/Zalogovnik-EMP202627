@@ -1,12 +1,11 @@
 package com.example.zalogovnik.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -20,6 +19,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -27,163 +27,112 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import kotlin.math.roundToInt
+import androidx.compose.ui.viewinterop.AndroidView
+import org.osmdroid.config.Configuration
+import org.osmdroid.events.MapEventsReceiver
+import org.osmdroid.tileprovider.tilesource.XYTileSource
+import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.MapView
+import org.osmdroid.views.overlay.MapEventsOverlay
+import org.osmdroid.views.overlay.Marker
 
 @Composable
 fun MapSelectionDialog(
+    initialLatitude: Double,
     initialLongitude: Double,
-    initialAltitude: Double,
     onDismiss: () -> Unit,
-    onLocationSelected: (longitude: Double, altitude: Double) -> Unit
+    onLocationSelected: (latitude: Double, longitude: Double) -> Unit
 ) {
-    var longitude by remember { mutableDoubleStateOf(initialLongitude) }
-    var altitude by remember { mutableDoubleStateOf(initialAltitude) }
+    var latitude by remember { mutableDoubleStateOf(if (initialLatitude == 0.0) 46.0569 else initialLatitude) }
+    var longitude by remember { mutableDoubleStateOf(if (initialLongitude == 0.0) 14.5058 else initialLongitude) }
 
-    var longitudeText by remember { mutableStateOf(initialLongitude.toString()) }
-    var altitudeText by remember { mutableStateOf(initialAltitude.toString()) }
+    var latitudeText by remember { mutableStateOf("%.5f".format(latitude)) }
+    var longitudeText by remember { mutableStateOf("%.5f".format(longitude)) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "Select Location on Map",
+                text = "Select Location",
                 style = MaterialTheme.typography.titleLarge
             )
         },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Tap on the map grid to adjust coordinates, or edit values directly below.",
+                    text = "Tap on the map to select coordinates",
                     style = MaterialTheme.typography.bodyMedium
                 )
 
-                // Interactive Map Canvas representation
+                // Native OpenStreetMap Container
                 Card(
                     shape = RoundedCornerShape(12.dp),
                     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(200.dp)
+                        .height(260.dp)
                 ) {
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        Canvas(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(200.dp)
-                                .background(Color(0xFFE8F1F5))
-                                .pointerInput(Unit) {
-                                    detectTapGestures { offset ->
-                                        // Map tap offset to relative coordinate change
-                                        val normalizedX = (offset.x / size.width) - 0.5f
-                                        val normalizedY = 0.5f - (offset.y / size.height)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(260.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                    ) {
+                        OsmMapView(
+                            latitude = latitude,
+                            longitude = longitude,
+                            onLocationPicked = { lat, lon ->
+                                latitude = lat
+                                longitude = lon
+                                latitudeText = "%.5f".format(lat)
+                                longitudeText = "%.5f".format(lon)
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
 
-                                        longitude = (initialLongitude + normalizedX * 0.1)
-                                            .let { (it * 10000).roundToInt() / 10000.0 }
-                                        altitude = (initialAltitude + normalizedY * 50.0)
-                                            .let { (it * 10).roundToInt() / 10.0 }
-
-                                        longitudeText = longitude.toString()
-                                        altitudeText = altitude.toString()
-                                    }
-                                }
-                        ) {
-                            val width = size.width
-                            val height = size.height
-
-                            // Draw grid lines
-                            val gridCount = 6
-                            for (i in 1 until gridCount) {
-                                val x = width * i / gridCount
-                                drawLine(
-                                    color = Color(0xFFD0DCE5),
-                                    start = Offset(x, 0f),
-                                    end = Offset(x, height),
-                                    strokeWidth = 1f
-                                )
-                                val y = height * i / gridCount
-                                drawLine(
-                                    color = Color(0xFFD0DCE5),
-                                    start = Offset(0f, y),
-                                    end = Offset(width, y),
-                                    strokeWidth = 1f
-                                )
-                            }
-
-                            // Draw stylized roads / terrain contour lines
-                            val path = Path().apply {
-                                moveTo(0f, height * 0.4f)
-                                quadraticTo(width * 0.3f, height * 0.2f, width * 0.6f, height * 0.5f)
-                                quadraticTo(width * 0.8f, height * 0.7f, width, height * 0.6f)
-                            }
-                            drawPath(
-                                path = path,
-                                color = Color(0xFFB0C4DE),
-                                style = Stroke(width = 4f)
-                            )
-
-                            // Pin position mapped to canvas center
-                            val pinX = width / 2f
-                            val pinY = height / 2f
-
-                            // Draw Map Pin Icon
-                            drawCircle(
-                                color = Color(0xFFD32F2F),
-                                radius = 12f,
-                                center = Offset(pinX, pinY - 16f)
-                            )
-                            drawCircle(
-                                color = Color.White,
-                                radius = 5f,
-                                center = Offset(pinX, pinY - 16f)
-                            )
-
-                            val pinPath = Path().apply {
-                                moveTo(pinX - 8f, pinY - 10f)
-                                lineTo(pinX, pinY)
-                                lineTo(pinX + 8f, pinY - 10f)
-                                close()
-                            }
-                            drawPath(
-                                path = pinPath,
-                                color = Color(0xFFD32F2F)
-                            )
-                        }
-
-                        // Coordinates overlay badge
+                        // Coordinates badge overlay
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
                                 .padding(8.dp)
-                                .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
+                                .background(
+                                    MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                                    RoundedCornerShape(6.dp)
+                                )
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Text(
-                                text = "Lon: %.4f | Alt: %.1f m".format(longitude, altitude),
-                                color = Color.White,
-                                fontSize = 11.sp,
+                                text = "Lat: %.5f | Lon: %.5f".format(latitude, longitude),
+                                style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold
                             )
                         }
                     }
                 }
 
-                // Numeric input fields
+                // Numeric input fields for Lat and Lon
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    OutlinedTextField(
+                        value = latitudeText,
+                        onValueChange = { input ->
+                            latitudeText = input
+                            input.toDoubleOrNull()?.let { latitude = it }
+                        },
+                        label = { Text("Latitude") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
                     OutlinedTextField(
                         value = longitudeText,
                         onValueChange = { input ->
@@ -194,22 +143,12 @@ fun MapSelectionDialog(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f)
                     )
-                    OutlinedTextField(
-                        value = altitudeText,
-                        onValueChange = { input ->
-                            altitudeText = input
-                            input.toDoubleOrNull()?.let { altitude = it }
-                        },
-                        label = { Text("Altitude (m)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
-                    )
                 }
             }
         },
         confirmButton = {
             TextButton(
-                onClick = { onLocationSelected(longitude, altitude) }
+                onClick = { onLocationSelected(latitude, longitude) }
             ) {
                 Text("Confirm Location")
             }
@@ -219,5 +158,81 @@ fun MapSelectionDialog(
                 Text("Cancel")
             }
         }
+    )
+}
+
+@Composable
+private fun OsmMapView(
+    latitude: Double,
+    longitude: Double,
+    onLocationPicked: (Double, Double) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+
+    val osmFrTileSource = remember {
+        XYTileSource(
+            "OpenStreetMap_FR",
+            0, 19, 256, ".png",
+            arrayOf(
+                "https://a.tile.openstreetmap.fr/osmfr/",
+                "https://b.tile.openstreetmap.fr/osmfr/",
+                "https://c.tile.openstreetmap.fr/osmfr/"
+            )
+        )
+    }
+
+    val mapView = remember {
+        val prefs = context.getSharedPreferences("osmdroid", android.content.Context.MODE_PRIVATE)
+        Configuration.getInstance().load(context, prefs)
+        Configuration.getInstance().userAgentValue = "Mozilla/5.0 (Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36"
+
+        MapView(context).apply {
+            setTileSource(osmFrTileSource)
+            setMultiTouchControls(true)
+            controller.setZoom(15.0)
+            controller.setCenter(GeoPoint(latitude, longitude))
+        }
+    }
+
+    DisposableEffect(mapView) {
+        onDispose {
+            mapView.onDetach()
+        }
+    }
+
+    AndroidView(
+        factory = {
+            mapView
+        },
+        update = { map ->
+            map.overlays.clear()
+
+            // Add Marker overlay
+            val marker = Marker(map).apply {
+                position = GeoPoint(latitude, longitude)
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                title = "Selected Location"
+                snippet = "Lat: %.5f, Lon: %.5f".format(latitude, longitude)
+            }
+            map.overlays.add(marker)
+
+            // Add Click/Tap listener overlay
+            val eventsOverlay = MapEventsOverlay(object : MapEventsReceiver {
+                override fun singleTapConfirmedHelper(p: GeoPoint): Boolean {
+                    onLocationPicked(p.latitude, p.longitude)
+                    return true
+                }
+
+                override fun longPressHelper(p: GeoPoint): Boolean {
+                    onLocationPicked(p.latitude, p.longitude)
+                    return true
+                }
+            })
+            map.overlays.add(0, eventsOverlay)
+
+            map.invalidate()
+        },
+        modifier = modifier
     )
 }

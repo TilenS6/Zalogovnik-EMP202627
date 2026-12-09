@@ -68,8 +68,11 @@ fun ZalogovnikApp() {
                     .padding(innerPadding)
             ) {
                 when (currentDestination) {
-                    AppDestinations.SCAN, AppDestinations.BATCH_SCAN -> {
-                        CameraPreviewScreen()
+                    AppDestinations.SCAN -> {
+                        CameraPreviewScreen(isBatchMode = false)
+                    }
+                    AppDestinations.BATCH_SCAN -> {
+                        CameraPreviewScreen(isBatchMode = true)
                     }
                     AppDestinations.SEARCH -> {
                         Text(

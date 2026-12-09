@@ -30,14 +30,11 @@ import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import com.example.zalogovnik.R
 import com.example.zalogovnik.model.MarkItemData
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
@@ -52,25 +49,25 @@ fun MarkItemDialog(
 
     var name by remember { mutableStateOf("") }
     var id by remember { mutableStateOf(initialId) }
+    var latitude by remember { mutableDoubleStateOf(0.0) }
     var longitude by remember { mutableDoubleStateOf(0.0) }
-    var altitude by remember { mutableDoubleStateOf(0.0) }
     var comments by remember { mutableStateOf("") }
 
+    var latitudeText by remember { mutableStateOf("0.0") }
     var longitudeText by remember { mutableStateOf("0.0") }
-    var altitudeText by remember { mutableStateOf("0.0") }
 
     var nameError by remember { mutableStateOf<String?>(null) }
     var idError by remember { mutableStateOf<String?>(null) }
 
     var showMapDialog by remember { mutableStateOf(false) }
 
-    // Helper to fetch current location
+    // Helper to fetch current device location
     fun updateToCurrentLocation() {
-        fetchDeviceLocation(context) { lon, alt ->
+        fetchDeviceLocation(context) { lat, lon ->
+            latitude = lat
             longitude = lon
-            altitude = alt
+            latitudeText = "%.5f".format(lat)
             longitudeText = "%.5f".format(lon)
-            altitudeText = "%.2f".format(alt)
         }
     }
 
@@ -151,7 +148,7 @@ fun MarkItemDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                // 3. Location Section (Longitude & Altitude)
+                // 3. Location Section (Latitude & Longitude)
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(
@@ -162,15 +159,20 @@ fun MarkItemDialog(
                         modifier = Modifier.padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = "Location (Longitude & Altitude)",
-                            style = MaterialTheme.typography.titleSmall
-                        )
-
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
+                            OutlinedTextField(
+                                value = latitudeText,
+                                onValueChange = { input ->
+                                    latitudeText = input
+                                    input.toDoubleOrNull()?.let { latitude = it }
+                                },
+                                label = { Text("Latitude") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f)
+                            )
                             OutlinedTextField(
                                 value = longitudeText,
                                 onValueChange = { input ->
@@ -178,16 +180,6 @@ fun MarkItemDialog(
                                     input.toDoubleOrNull()?.let { longitude = it }
                                 },
                                 label = { Text("Longitude") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.weight(1f)
-                            )
-                            OutlinedTextField(
-                                value = altitudeText,
-                                onValueChange = { input ->
-                                    altitudeText = input
-                                    input.toDoubleOrNull()?.let { altitude = it }
-                                },
-                                label = { Text("Altitude (m)") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.weight(1f)
                             )
@@ -201,13 +193,13 @@ fun MarkItemDialog(
                                 onClick = { updateToCurrentLocation() },
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("Current Position")
+                                Text("From GNSS")
                             }
                             Button(
                                 onClick = { showMapDialog = true },
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("Select on Map")
+                                Text("Open map")
                             }
                         }
                     }
@@ -241,8 +233,8 @@ fun MarkItemDialog(
                             MarkItemData(
                                 name = name.trim(),
                                 id = id.trim(),
+                                latitude = latitude,
                                 longitude = longitude,
-                                altitude = altitude,
                                 comments = comments.trim()
                             )
                         )
@@ -261,14 +253,14 @@ fun MarkItemDialog(
 
     if (showMapDialog) {
         MapSelectionDialog(
+            initialLatitude = latitude,
             initialLongitude = longitude,
-            initialAltitude = altitude,
             onDismiss = { showMapDialog = false },
-            onLocationSelected = { lon, alt ->
+            onLocationSelected = { lat, lon ->
+                latitude = lat
                 longitude = lon
-                altitude = alt
+                latitudeText = "%.5f".format(lat)
                 longitudeText = "%.5f".format(lon)
-                altitudeText = "%.2f".format(alt)
                 showMapDialog = false
             }
         )
@@ -276,22 +268,22 @@ fun MarkItemDialog(
 }
 
 @SuppressLint("MissingPermission")
-private fun fetchDeviceLocation(
+fun fetchDeviceLocation(
     context: Context,
-    onResult: (longitude: Double, altitude: Double) -> Unit
+    onResult: (latitude: Double, longitude: Double) -> Unit
 ) {
     try {
         val fusedLocationClient = LocationServices.getFusedLocationProviderClient(context)
         fusedLocationClient.lastLocation.addOnSuccessListener { location ->
             if (location != null) {
-                onResult(location.longitude, location.altitude)
+                onResult(location.latitude, location.longitude)
             } else {
                 fusedLocationClient.getCurrentLocation(
                     Priority.PRIORITY_HIGH_ACCURACY,
                     null
                 ).addOnSuccessListener { currentLocation ->
                     if (currentLocation != null) {
-                        onResult(currentLocation.longitude, currentLocation.altitude)
+                        onResult(currentLocation.latitude, currentLocation.longitude)
                     }
                 }
             }
